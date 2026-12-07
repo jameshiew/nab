@@ -13,6 +13,7 @@ final class ShelfPanel: NSPanel {
     static let edgeInset: CGFloat = 12
 
     private let displays: @MainActor () -> [Display]
+    private let isOnActiveSpaceCheck: @MainActor (NSWindow) -> Bool
     private var presentationDisplayID: CGDirectDisplayID?
     private var itemCount = 0
     private var isShown = false
@@ -27,9 +28,11 @@ final class ShelfPanel: NSPanel {
     init(
         rootView: some View,
         displays: @escaping @MainActor () -> [Display] = ShelfPanel.availableDisplays,
-        customTopLeft: CGPoint? = ShelfPreferences.topLeft
+        customTopLeft: CGPoint? = ShelfPreferences.topLeft,
+        isOnActiveSpace: @escaping @MainActor (NSWindow) -> Bool = { $0.isOnActiveSpace }
     ) {
         self.displays = displays
+        isOnActiveSpaceCheck = isOnActiveSpace
         super.init(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -87,6 +90,7 @@ final class ShelfPanel: NSPanel {
                     "activeSpaceDidChange isVisible=\(self.isVisible) isOnActiveSpace=\(self.isOnActiveSpace)"
                 )
                 self.orderFrontRegardless()
+                self.rejoinAllSpacesIfNeeded()
             }
         }
 
@@ -165,7 +169,10 @@ final class ShelfPanel: NSPanel {
         ShelfPreferences.topLeft = topLeft
     }
 
-    func slideIn(at point: NSPoint = NSEvent.mouseLocation) {
+    /// Returns false when the shelf could not be brought onto the active Space,
+    /// which leaves it invisible to the user until the panel is replaced.
+    @discardableResult
+    func slideIn(at point: NSPoint = NSEvent.mouseLocation) -> Bool {
         let previousDisplayID = presentationDisplayID
         presentationDisplayID = display(at: point)?.id
         let target = visibleFrame
@@ -175,8 +182,10 @@ final class ShelfPanel: NSPanel {
         Log.shelf.debug("slideIn target=\(target.debugDescription, privacy: .public)")
         isShown = true
         orderFrontRegardless()
+        rejoinAllSpacesIfNeeded()
         animate(to: target)
         recordPresentationEvent("shelf_presented")
+        return isOnActiveSpaceCheck(self)
     }
 
     func slideOut() {
@@ -249,13 +258,23 @@ final class ShelfPanel: NSPanel {
         recordPresentationEvent("display_configuration_changed")
     }
 
+    private func rejoinAllSpacesIfNeeded() {
+        guard !isOnActiveSpaceCheck(self) else { return }
+        recordPresentationEvent("shelf_off_active_space")
+        let behavior = collectionBehavior
+        collectionBehavior = []
+        collectionBehavior = behavior
+        orderFrontRegardless()
+        recordPresentationEvent("shelf_all_spaces_reapplied")
+    }
+
     private func recordPresentationEvent(_ name: String) {
         DiagnosticsRecorder.shared.record(
             name,
             details: [
                 "display_id": presentationDisplayID.map(String.init) ?? "none",
                 "frame": NSStringFromRect(frame),
-                "is_on_active_space": String(isOnActiveSpace),
+                "is_on_active_space": String(isOnActiveSpaceCheck(self)),
                 "is_shown": String(isShown),
                 "is_visible": String(isVisible),
             ]

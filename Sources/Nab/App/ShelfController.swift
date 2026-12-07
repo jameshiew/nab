@@ -6,9 +6,17 @@ import SwiftUI
 final class ShelfController {
     private let materializedFileStore: MaterializedFileStore
     private let model: ShelfModel
+    private let dragMonitor: DragMonitor
+    private let panelFactory: @MainActor (ShelfView) -> ShelfPanel
 
-    init(materializedFileStore: MaterializedFileStore = .shared) {
+    init(
+        materializedFileStore: MaterializedFileStore = .shared,
+        dragMonitor: DragMonitor = DragMonitor(),
+        makePanel: @escaping @MainActor (ShelfView) -> ShelfPanel = { ShelfPanel(rootView: $0) }
+    ) {
         self.materializedFileStore = materializedFileStore
+        self.dragMonitor = dragMonitor
+        panelFactory = makePanel
         model = ShelfModel(materializedFileStore: materializedFileStore)
     }
 
@@ -18,21 +26,7 @@ final class ShelfController {
             self?.model.remove(ids: itemIDs)
         }
     )
-    private lazy var panel: ShelfPanel = {
-        let view = ShelfView(
-            model: model,
-            exportCoordinator: exportCoordinator,
-            materializedFileStore: materializedFileStore,
-            onDropReceived: { [weak self] in self?.handleDrop() },
-            onDropPartiallyFailed: { [weak self] in self?.presentPartialDropFailure($0) },
-            onPromiseDropStarted: { [weak self] in self?.promiseDropStarted() },
-            onPromiseDropFinished: { [weak self] in self?.promiseDropFinished() },
-            onItemDragEnded: { [weak self] in self?.dragMonitor.endDrag() },
-            onHeaderDragEnded: { [weak self] in self?.panel.userDidFinishDragging() }
-        )
-        return ShelfPanel(rootView: view)
-    }()
-    private let dragMonitor = DragMonitor()
+    private lazy var panel = makePanel()
     private var hideTask: Task<Void, Never>?
     private var inDrag = false
     private var pendingPromiseDropCount = 0
@@ -72,12 +66,45 @@ final class ShelfController {
         }
     }
 
+    private func makePanel() -> ShelfPanel {
+        let view = ShelfView(
+            model: model,
+            exportCoordinator: exportCoordinator,
+            materializedFileStore: materializedFileStore,
+            onDropReceived: { [weak self] in self?.handleDrop() },
+            onDropPartiallyFailed: { [weak self] in self?.presentPartialDropFailure($0) },
+            onPromiseDropStarted: { [weak self] in self?.promiseDropStarted() },
+            onPromiseDropFinished: { [weak self] in self?.promiseDropFinished() },
+            onItemDragEnded: { [weak self] in self?.dragMonitor.endDrag() },
+            onHeaderDragEnded: { [weak self] in self?.panel.userDidFinishDragging() }
+        )
+        let panel = panelFactory(view)
+        panel.updateHeight(forItemCount: model.items.count)
+        return panel
+    }
+
     private func onDragStarted() {
         inDrag = true
         cancelHide()
         let point = NSEvent.mouseLocation
-        panel.slideIn(at: point)
+        if !panel.slideIn(at: point) {
+            replacePanel()
+            panel.slideIn(at: point)
+        }
         cursorInsideShelf = panel.visibleFrame.contains(point)
+    }
+
+    /// A panel stranded on another Space stays hidden from the user, but a new
+    /// panel joins every Space again.
+    private func replacePanel() {
+        let stuckPanel = panel
+        panel = makePanel()
+        if let sheet = stuckPanel.attachedSheet {
+            stuckPanel.endSheet(sheet)
+        }
+        stuckPanel.orderOut(nil)
+        stuckPanel.close()
+        DiagnosticsRecorder.shared.record("shelf_panel_replaced")
     }
 
     private func onDragEnded() {

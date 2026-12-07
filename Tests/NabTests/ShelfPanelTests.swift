@@ -156,15 +156,47 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
     }
 
+    func testSlideInRecoversShelfThatRejoinsTheActiveSpace() {
+        var checks = 0
+        let panel = makePanel(isOnActiveSpace: { _ in
+            checks += 1
+            return checks > 1
+        })
+        defer { panel.close() }
+        let behavior = panel.collectionBehavior
+
+        XCTAssertTrue(panel.slideIn())
+
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.collectionBehavior, behavior)
+        XCTAssertFalse(panel.isKeyWindow)
+    }
+
+    func testSlideInReportsShelfStuckOffTheActiveSpace() {
+        let panel = makePanel(isOnActiveSpace: { _ in false })
+        defer { panel.close() }
+        let behavior = panel.collectionBehavior
+
+        XCTAssertFalse(panel.slideIn())
+
+        XCTAssertEqual(panel.collectionBehavior, behavior)
+    }
+
     private func makePanel(
         displays: (@MainActor () -> [ShelfPanel.Display])? = nil,
-        customTopLeft: CGPoint? = nil
+        customTopLeft: CGPoint? = nil,
+        isOnActiveSpace: @escaping @MainActor (NSWindow) -> Bool = { $0.isOnActiveSpace }
     ) -> ShelfPanel {
         _ = NSApplication.shared
         if let displays {
-            return ShelfPanel(rootView: EmptyView(), displays: displays, customTopLeft: customTopLeft)
+            return ShelfPanel(
+                rootView: EmptyView(),
+                displays: displays,
+                customTopLeft: customTopLeft,
+                isOnActiveSpace: isOnActiveSpace
+            )
         }
-        return ShelfPanel(rootView: EmptyView(), customTopLeft: customTopLeft)
+        return ShelfPanel(rootView: EmptyView(), customTopLeft: customTopLeft, isOnActiveSpace: isOnActiveSpace)
     }
 
     private func makeDisplays() -> [ShelfPanel.Display] {
