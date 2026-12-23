@@ -1,5 +1,3 @@
-app_name := "Nab"
-bundle_id := `/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Sources/Nab/Resources/Info.plist`
 debug_app_path := "build/debug/Nab.app"
 release_app_path := "build/release/Nab.app"
 script := "swift run --quiet --package-path scripts"
@@ -28,8 +26,7 @@ test-asan:
     swift test --sanitize=address
 
 quit:
-    if pgrep -xq {{ app_name }}; then osascript -e 'tell application id "{{ bundle_id }}" to quit'; fi
-    for _ in $(seq 1 50); do pgrep -xq {{ app_name }} || break; sleep 0.1; done
+    {{ script }} quit-app
 
 collect-diagnostics:
     {{ script }} collect-diagnostics
@@ -44,8 +41,7 @@ run-release: build-release quit
     open {{ release_app_path }}
 
 install: build-release
-    mkdir -p "$HOME/Applications"
-    rsync --archive --delete --extended-attributes "{{ release_app_path }}/" "$HOME/Applications/{{ app_name }}.app/"
+    {{ script }} install-app
 
 icon:
     {{ script }} generate-app-icon
