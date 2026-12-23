@@ -5,6 +5,20 @@ import XCTest
 
 @MainActor
 final class DiagnosticsRecorderTests: XCTestCase {
+    func testOnlyTheAppWritesToTheUsersLogs() throws {
+        let library = try XCTUnwrap(
+            FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
+        )
+
+        XCTAssertEqual(
+            DiagnosticsRecorder.defaultDirectoryURL(
+                bundleIdentifier: AppIdentity.defaultBundleIdentifier
+            ).path,
+            library.appending(path: "Logs/Nab").path
+        )
+        XCTAssertFalse(DiagnosticsRecorder.defaultDirectoryURL().path.hasPrefix(library.path))
+    }
+
     func testRecordsUnexpectedPreviousSessionAndCleanTermination() throws {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

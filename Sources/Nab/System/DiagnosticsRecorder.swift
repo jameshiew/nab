@@ -140,7 +140,15 @@ final class DiagnosticsRecorder {
         NSWorkspace.shared.activateFileViewerSelecting([eventLogURL])
     }
 
-    private static func defaultDirectoryURL() -> URL {
+    /// Only the app writes to the user's logs. Another process that hosts this
+    /// code, such as a test run, would bury the app's sessions among its own.
+    static func defaultDirectoryURL(
+        bundleIdentifier: String = AppIdentity.bundleIdentifier
+    ) -> URL {
+        guard bundleIdentifier == AppIdentity.defaultBundleIdentifier else {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("Nab Diagnostics", isDirectory: true)
+        }
         let libraryURL =
             FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
