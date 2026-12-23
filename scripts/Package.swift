@@ -7,7 +7,7 @@ import PackageDescription
 /// nesting a SwiftPM build inside one that already holds the same lock.
 let package = Package(
     name: "NabScripts",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("27.3.1")],
     products: [
         .executable(name: "bundle-app", targets: ["BundleApp"]),
         .executable(name: "collect-diagnostics", targets: ["CollectDiagnostics"]),

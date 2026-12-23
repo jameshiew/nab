@@ -9,7 +9,7 @@ let approachableConcurrency: [SwiftSetting] = [
 
 let package = Package(
     name: "Nab",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("27.3.1")],
     products: [
         .executable(name: "Nab", targets: ["Nab"])
     ],
