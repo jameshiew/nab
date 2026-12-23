@@ -33,6 +33,7 @@ struct ShelfView: View {
     var onDropPartiallyFailed: (InboundDropResult) -> Void = { _ in }
     var onPromiseDropStarted: () -> Void = {}
     var onPromiseDropFinished: () -> Void = {}
+    var onItemDragStarted: () -> Void = {}
     var onItemDragEnded: () -> Void = {}
     var onHeaderDragEnded: () -> Void = {}
 
@@ -141,6 +142,7 @@ struct ShelfView: View {
                         item: item,
                         model: model,
                         exportCoordinator: exportCoordinator,
+                        onDragStarted: onItemDragStarted,
                         onDragEnded: onItemDragEnded
                     )
                 }

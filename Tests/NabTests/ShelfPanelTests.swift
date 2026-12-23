@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XCTest
 
 @testable import Nab
@@ -156,30 +155,59 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
     }
 
-    func testSlideInRecoversShelfThatRejoinsTheActiveSpace() {
-        var checks = 0
-        let panel = makePanel(isOnActiveSpace: { _ in
-            checks += 1
-            return checks > 1
-        })
-        defer { panel.close() }
-        let behavior = panel.collectionBehavior
-
-        XCTAssertTrue(panel.slideIn())
-
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(panel.collectionBehavior, behavior)
-        XCTAssertFalse(panel.isKeyWindow)
-    }
-
     func testSlideInReportsShelfStuckOffTheActiveSpace() {
         let panel = makePanel(isOnActiveSpace: { _ in false })
         defer { panel.close() }
-        let behavior = panel.collectionBehavior
 
         XCTAssertFalse(panel.slideIn())
+    }
 
-        XCTAssertEqual(panel.collectionBehavior, behavior)
+    func testSpaceAndDisplayChangesReportShownShelfThatIsStranded() {
+        let space = SpaceMembership()
+        var reports = 0
+        let panel = makePanel(isOnActiveSpace: { _ in space.isActive })
+        panel.onStranded = { reports += 1 }
+        defer { panel.close() }
+        panel.slideIn()
+
+        postSpaceChange()
+        postDisplayChange()
+        XCTAssertEqual(reports, 0)
+
+        space.isActive = false
+        postSpaceChange()
+        XCTAssertEqual(reports, 1)
+        postDisplayChange()
+        XCTAssertEqual(reports, 2)
+    }
+
+    func testHiddenShelfIsNeverReportedAsStranded() {
+        var reports = 0
+        let panel = makePanel(isOnActiveSpace: { _ in false })
+        panel.onStranded = { reports += 1 }
+        defer { panel.close() }
+
+        postSpaceChange()
+        postDisplayChange()
+
+        XCTAssertEqual(reports, 0)
+    }
+
+    func testTakingOverKeepsTheStrandedShelfsPlaceWithoutTakingFocus() {
+        let displays = makeDisplays()
+        let stranded = makePanel(displays: { displays }, customTopLeft: CGPoint(x: -900, y: 700))
+        let replacement = makePanel(displays: { displays })
+        defer {
+            stranded.close()
+            replacement.close()
+        }
+        stranded.slideIn(at: CGPoint(x: -500, y: 500))
+
+        replacement.takeOver(from: stranded)
+
+        XCTAssertTrue(replacement.isVisible)
+        XCTAssertEqual(replacement.frame, stranded.visibleFrame)
+        XCTAssertFalse(replacement.isKeyWindow)
     }
 
     private func makePanel(
@@ -190,13 +218,13 @@ final class ShelfPanelTests: XCTestCase {
         _ = NSApplication.shared
         if let displays {
             return ShelfPanel(
-                rootView: EmptyView(),
+                content: NSView(),
                 displays: displays,
                 customTopLeft: customTopLeft,
                 isOnActiveSpace: isOnActiveSpace
             )
         }
-        return ShelfPanel(rootView: EmptyView(), customTopLeft: customTopLeft, isOnActiveSpace: isOnActiveSpace)
+        return ShelfPanel(content: NSView(), customTopLeft: customTopLeft, isOnActiveSpace: isOnActiveSpace)
     }
 
     private func makeDisplays() -> [ShelfPanel.Display] {
@@ -226,6 +254,11 @@ final class ShelfPanelTests: XCTestCase {
             name: NSWorkspace.activeSpaceDidChangeNotification,
             object: NSWorkspace.shared
         )
+    }
+
+    @MainActor
+    private final class SpaceMembership {
+        var isActive = true
     }
 
     @MainActor

@@ -7,12 +7,12 @@ final class ShelfController {
     private let materializedFileStore: MaterializedFileStore
     private let model: ShelfModel
     private let dragMonitor: DragMonitor
-    private let panelFactory: @MainActor (ShelfView) -> ShelfPanel
+    private let panelFactory: @MainActor (NSView) -> ShelfPanel
 
     init(
         materializedFileStore: MaterializedFileStore = .shared,
         dragMonitor: DragMonitor = DragMonitor(),
-        makePanel: @escaping @MainActor (ShelfView) -> ShelfPanel = { ShelfPanel(rootView: $0) }
+        makePanel: @escaping @MainActor (NSView) -> ShelfPanel = { ShelfPanel(content: $0) }
     ) {
         self.materializedFileStore = materializedFileStore
         self.dragMonitor = dragMonitor
@@ -26,13 +26,30 @@ final class ShelfController {
             self?.model.remove(ids: itemIDs)
         }
     )
+    /// Outlives any one panel, so replacing the panel keeps drops and drags that
+    /// are still in progress.
+    private lazy var content = NSHostingView(
+        rootView: ShelfView(
+            model: model,
+            exportCoordinator: exportCoordinator,
+            materializedFileStore: materializedFileStore,
+            onDropReceived: { [weak self] in self?.handleDrop() },
+            onDropPartiallyFailed: { [weak self] in self?.presentPartialDropFailure($0) },
+            onPromiseDropStarted: { [weak self] in self?.promiseDropStarted() },
+            onPromiseDropFinished: { [weak self] in self?.promiseDropFinished() },
+            onItemDragStarted: { [weak self] in self?.itemDragStarted() },
+            onItemDragEnded: { [weak self] in self?.itemDragEnded() },
+            onHeaderDragEnded: { [weak self] in self?.panel.userDidFinishDragging() }
+        )
+    )
     private lazy var panel = makePanel()
     private var hideTask: Task<Void, Never>?
     private var inDrag = false
+    private var isDraggingItem = false
     private var pendingPromiseDropCount = 0
     private var cursorInsideShelf = false
     private var pendingDropFailureMessages: [String] = []
-    private var isPresentingDropFailure = false
+    private var presentedDropFailureMessage: String?
 
     private static let emptyHideDelay: Duration = .milliseconds(400)
 
@@ -67,18 +84,8 @@ final class ShelfController {
     }
 
     private func makePanel() -> ShelfPanel {
-        let view = ShelfView(
-            model: model,
-            exportCoordinator: exportCoordinator,
-            materializedFileStore: materializedFileStore,
-            onDropReceived: { [weak self] in self?.handleDrop() },
-            onDropPartiallyFailed: { [weak self] in self?.presentPartialDropFailure($0) },
-            onPromiseDropStarted: { [weak self] in self?.promiseDropStarted() },
-            onPromiseDropFinished: { [weak self] in self?.promiseDropFinished() },
-            onItemDragEnded: { [weak self] in self?.dragMonitor.endDrag() },
-            onHeaderDragEnded: { [weak self] in self?.panel.userDidFinishDragging() }
-        )
-        let panel = panelFactory(view)
+        let panel = panelFactory(content)
+        panel.onStranded = { [weak self] in self?.recoverStrandedPanel() }
         panel.updateHeight(forItemCount: model.items.count)
         return panel
     }
@@ -94,17 +101,38 @@ final class ShelfController {
         cursorInsideShelf = panel.visibleFrame.contains(point)
     }
 
-    /// A panel stranded on another Space stays hidden from the user, but a new
-    /// panel joins every Space again.
-    private func replacePanel() {
-        let stuckPanel = panel
+    private func recoverStrandedPanel() {
+        // The window under an item drag has to survive until the drag ends.
+        guard !isDraggingItem else { return }
+        let stranded = replacePanel()
+        panel.takeOver(from: stranded)
+    }
+
+    @discardableResult
+    private func replacePanel() -> ShelfPanel {
+        let stranded = panel
         panel = makePanel()
-        if let sheet = stuckPanel.attachedSheet {
-            stuckPanel.endSheet(sheet)
+        if let sheet = stranded.attachedSheet {
+            if let presentedDropFailureMessage {
+                pendingDropFailureMessages.insert(presentedDropFailureMessage, at: 0)
+            }
+            stranded.endSheet(sheet)
         }
-        stuckPanel.orderOut(nil)
-        stuckPanel.close()
+        stranded.retire()
         DiagnosticsRecorder.shared.record("shelf_panel_replaced")
+        return stranded
+    }
+
+    private func itemDragStarted() {
+        isDraggingItem = true
+    }
+
+    private func itemDragEnded() {
+        isDraggingItem = false
+        dragMonitor.endDrag()
+        if !model.items.isEmpty {
+            panel.reportIfStranded()
+        }
     }
 
     private func onDragEnded() {
@@ -140,19 +168,19 @@ final class ShelfController {
     }
 
     private func presentNextDropFailure() {
-        guard !isPresentingDropFailure, !pendingDropFailureMessages.isEmpty else { return }
+        guard presentedDropFailureMessage == nil, !pendingDropFailureMessages.isEmpty else { return }
         let message = pendingDropFailureMessages.removeFirst()
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Some Files Couldn’t Be Parked"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
-        isPresentingDropFailure = true
+        presentedDropFailureMessage = message
         NSApp.activate()
         alert.beginSheetModal(for: panel) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.isPresentingDropFailure = false
+                self.presentedDropFailureMessage = nil
                 self.presentNextDropFailure()
             }
         }

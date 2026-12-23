@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 final class ShelfPanel: NSPanel {
     struct Display {
@@ -22,11 +21,16 @@ final class ShelfPanel: NSPanel {
     private var spaceObserver: NSObjectProtocol?
     private var screenObserver: NSObjectProtocol?
 
+    /// Called when the shelf should be visible but is missing from the active
+    /// Space. macOS can drop a window from Spaces it has joined, and nothing
+    /// short of a new window brings it back.
+    var onStranded: () -> Void = {}
+
     var currentHeight: CGFloat { visibleFrame.height }
     var size: CGSize { visibleFrame.size }
 
     init(
-        rootView: some View,
+        content: NSView,
         displays: @escaping @MainActor () -> [Display] = ShelfPanel.availableDisplays,
         customTopLeft: CGPoint? = ShelfPreferences.topLeft,
         isOnActiveSpace: @escaping @MainActor (NSWindow) -> Bool = { $0.isOnActiveSpace }
@@ -53,16 +57,15 @@ final class ShelfPanel: NSPanel {
         self.customTopLeft = customTopLeft
         presentationDisplayID = display(at: NSEvent.mouseLocation)?.id
 
-        let host = NSHostingView(rootView: rootView)
-        host.translatesAutoresizingMaskIntoConstraints = false
+        content.translatesAutoresizingMaskIntoConstraints = false
         contentView = NSView()
-        contentView?.addSubview(host)
+        contentView?.addSubview(content)
         if let cv = contentView {
             NSLayoutConstraint.activate([
-                host.topAnchor.constraint(equalTo: cv.topAnchor),
-                host.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
-                host.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
-                host.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
+                content.topAnchor.constraint(equalTo: cv.topAnchor),
+                content.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
+                content.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
+                content.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
             ])
         }
 
@@ -90,7 +93,7 @@ final class ShelfPanel: NSPanel {
                     "activeSpaceDidChange isVisible=\(self.isVisible) isOnActiveSpace=\(self.isOnActiveSpace)"
                 )
                 self.orderFrontRegardless()
-                self.rejoinAllSpacesIfNeeded()
+                self.reportIfStranded()
             }
         }
 
@@ -182,10 +185,35 @@ final class ShelfPanel: NSPanel {
         Log.shelf.debug("slideIn target=\(target.debugDescription, privacy: .public)")
         isShown = true
         orderFrontRegardless()
-        rejoinAllSpacesIfNeeded()
         animate(to: target)
         recordPresentationEvent("shelf_presented")
         return isOnActiveSpaceCheck(self)
+    }
+
+    /// Shows this panel where a stranded one was meant to be, without sliding
+    /// in again.
+    func takeOver(from stranded: ShelfPanel) {
+        presentationDisplayID = stranded.presentationDisplayID
+        customTopLeft = stranded.customTopLeft
+        isShown = true
+        setFrame(visibleFrame, display: true)
+        orderFrontRegardless()
+        recordPresentationEvent("shelf_presented")
+    }
+
+    /// AppKit can keep a closed window alive, so stop this one reacting to Space
+    /// and display changes as well as closing it.
+    func retire() {
+        isShown = false
+        onStranded = {}
+        orderOut(nil)
+        close()
+    }
+
+    func reportIfStranded() {
+        guard isShown, !isOnActiveSpaceCheck(self) else { return }
+        recordPresentationEvent("shelf_off_active_space")
+        onStranded()
     }
 
     func slideOut() {
@@ -256,16 +284,7 @@ final class ShelfPanel: NSPanel {
             orderOut(nil)
         }
         recordPresentationEvent("display_configuration_changed")
-    }
-
-    private func rejoinAllSpacesIfNeeded() {
-        guard !isOnActiveSpaceCheck(self) else { return }
-        recordPresentationEvent("shelf_off_active_space")
-        let behavior = collectionBehavior
-        collectionBehavior = []
-        collectionBehavior = behavior
-        orderFrontRegardless()
-        recordPresentationEvent("shelf_all_spaces_reapplied")
+        reportIfStranded()
     }
 
     private func recordPresentationEvent(_ name: String) {

@@ -9,6 +9,7 @@ struct FileDragSource<Content: View>: NSViewRepresentable {
     let model: ShelfModel
     let exportCoordinator: FileExportCoordinator
     let dragImage: NSImage?
+    let onDragStarted: () -> Void
     let onDragEnded: () -> Void
     let onForceClick: () -> Void
     @ViewBuilder let content: () -> Content
@@ -21,6 +22,7 @@ struct FileDragSource<Content: View>: NSViewRepresentable {
         view.model = model
         view.exportCoordinator = exportCoordinator
         view.dragImage = dragImage
+        view.onDragStarted = onDragStarted
         view.onDragEnded = onDragEnded
         view.onForceClick = onForceClick
         view.addSubview(host)
@@ -39,6 +41,7 @@ struct FileDragSource<Content: View>: NSViewRepresentable {
         nsView.model = model
         nsView.exportCoordinator = exportCoordinator
         nsView.dragImage = dragImage
+        nsView.onDragStarted = onDragStarted
         nsView.onDragEnded = onDragEnded
         nsView.onForceClick = onForceClick
         (nsView.hostingView as? NSHostingView<Content>)?.rootView = content()
@@ -58,6 +61,7 @@ final class FileDragSourceView: NSView, NSDraggingSource {
     weak var model: ShelfModel?
     var exportCoordinator: FileExportCoordinator?
     var dragImage: NSImage?
+    var onDragStarted: () -> Void = {}
     var onDragEnded: () -> Void = {}
     var onForceClick: () -> Void = {}
     weak var hostingView: NSView?
@@ -245,6 +249,7 @@ final class FileDragSourceView: NSView, NSDraggingSource {
 
         activeExportID = exportID
         cursorInsideShelf = true
+        onDragStarted()
         beginDraggingSession(with: dragItems, event: event, source: self)
     }
 

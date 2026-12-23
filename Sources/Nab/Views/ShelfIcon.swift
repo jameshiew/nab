@@ -6,6 +6,7 @@ struct ShelfIcon: View {
     let item: ShelfItem
     let model: ShelfModel
     let exportCoordinator: FileExportCoordinator
+    let onDragStarted: () -> Void
     let onDragEnded: () -> Void
     @State private var hovering = false
     @State private var thumbnail: NSImage?
@@ -27,6 +28,7 @@ struct ShelfIcon: View {
                 model: model,
                 exportCoordinator: exportCoordinator,
                 dragImage: thumbnail,
+                onDragStarted: onDragStarted,
                 onDragEnded: onDragEnded,
                 onForceClick: item.isStack ? {} : quickLook
             ) {
