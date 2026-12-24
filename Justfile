@@ -53,6 +53,4 @@ lint:
     swift format lint --strict --recursive Package.swift Sources/ Tests/ scripts/
 
 clean:
-    swift package clean
-    swift package --package-path scripts clean
-    if test -d build; then trash build; fi
+    for dir in build .build scripts/.build; do if test -d "$dir"; then trash "$dir"; fi; done
