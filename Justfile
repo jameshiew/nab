@@ -40,8 +40,11 @@ run: build-debug (quit "debug")
 run-release: build-release (quit "release")
     open {{ release_app_path }}
 
-install: build-release
+install: setup-signing build-release
     {{ script }} install-app
+
+setup-signing:
+    {{ script }} setup-signing
 
 icon:
     {{ script }} generate-app-icon

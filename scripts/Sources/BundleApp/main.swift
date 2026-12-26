@@ -12,7 +12,7 @@ enum BundleError: LocalizedError {
     }
 }
 
-func bundleApplication(configuration: BuildConfiguration) throws -> URL {
+func bundleApplication(configuration: BuildConfiguration) throws -> (application: URL, isAdHoc: Bool) {
     let fileManager = FileManager.default
     let swift = "/usr/bin/swift"
 
@@ -89,9 +89,9 @@ func bundleApplication(configuration: BuildConfiguration) throws -> URL {
         ["dsymutil", executable.path, "-o", stagingSymbols.path],
         in: projectRoot
     )
-    var signingArguments = [
-        "--force", "--sign", "-", "--options", "runtime", "--timestamp=none",
-    ]
+    let identity = try signingIdentity()
+    var signingArguments = ["--force", "--options", "runtime", "--timestamp=none"]
+    signingArguments += try signerArguments(for: identity)
     if configuration == .debug {
         signingArguments += ["--entitlements", sourceResources.appending(path: "NabDebug.entitlements").path]
     }
@@ -117,7 +117,7 @@ func bundleApplication(configuration: BuildConfiguration) throws -> URL {
     }
     try fileManager.moveItem(at: stagingSymbols, to: symbols)
 
-    return application
+    return (application, identity == nil)
 }
 
 do {
@@ -127,8 +127,9 @@ do {
     }
     let configuration = try arguments.first.map(BuildConfiguration.init(argument:)) ?? .debug
 
-    let application = try bundleApplication(configuration: configuration)
-    print("Built \(application.path)")
+    let (application, isAdHoc) = try bundleApplication(configuration: configuration)
+    let signature = isAdHoc ? "an ad hoc signature" : "the \"\(signingCertificateName)\" signature"
+    print("Built \(application.path) with \(signature)")
 } catch {
     fail(error)
 }

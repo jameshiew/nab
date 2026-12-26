@@ -15,6 +15,7 @@ let package = Package(
         .executable(name: "install-app", targets: ["InstallApp"]),
         .executable(name: "quit-app", targets: ["QuitApp"]),
         .executable(name: "run-tests", targets: ["RunTests"]),
+        .executable(name: "setup-signing", targets: ["SetupSigning"]),
     ],
     targets: [
         .target(name: "ScriptSupport"),
@@ -24,6 +25,7 @@ let package = Package(
         .executableTarget(name: "InstallApp", dependencies: ["ScriptSupport"]),
         .executableTarget(name: "QuitApp", dependencies: ["ScriptSupport"]),
         .executableTarget(name: "RunTests", dependencies: ["ScriptSupport"]),
+        .executableTarget(name: "SetupSigning", dependencies: ["ScriptSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )
