@@ -7,17 +7,22 @@ final class ShelfController {
     private let materializedFileStore: MaterializedFileStore
     private let model: ShelfModel
     private let dragMonitor: DragMonitor
+    private let saveIsLocked: @MainActor (Bool) -> Void
     private let panelFactory: @MainActor (NSView) -> ShelfPanel
 
     init(
         materializedFileStore: MaterializedFileStore = .shared,
         dragMonitor: DragMonitor = DragMonitor(),
+        isLocked: Bool = ShelfPreferences.isLocked,
+        saveIsLocked: @escaping @MainActor (Bool) -> Void = { ShelfPreferences.isLocked = $0 },
         makePanel: @escaping @MainActor (NSView) -> ShelfPanel = { ShelfPanel(content: $0) }
     ) {
         self.materializedFileStore = materializedFileStore
         self.dragMonitor = dragMonitor
+        self.saveIsLocked = saveIsLocked
         panelFactory = makePanel
         model = ShelfModel(materializedFileStore: materializedFileStore)
+        model.isLocked = isLocked
     }
 
     private lazy var exportCoordinator = FileExportCoordinator(
@@ -60,7 +65,11 @@ final class ShelfController {
         dragMonitor.dragMoved = { [weak self] point in self?.onDragMoved(at: point) }
         dragMonitor.start()
         _ = panel
+        if model.isLocked {
+            presentPanel(at: NSEvent.mouseLocation)
+        }
         observeItems()
+        observeLock()
     }
 
     func stop() {
@@ -83,6 +92,28 @@ final class ShelfController {
         }
     }
 
+    private func observeLock() {
+        withObservationTracking {
+            _ = model.isLocked
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.observeLock()
+                self.saveIsLocked(self.model.isLocked)
+                DiagnosticsRecorder.shared.record(
+                    "shelf_lock_changed",
+                    details: ["is_locked": String(self.model.isLocked)]
+                )
+                self.updateHideSchedule()
+            }
+        }
+    }
+
+    /// Whether the shelf stays on screen when no drag is in progress.
+    private var staysVisibleWhenIdle: Bool {
+        model.isLocked || !model.items.isEmpty
+    }
+
     private func makePanel() -> ShelfPanel {
         let panel = panelFactory(content)
         panel.onStranded = { [weak self] in self?.recoverStrandedPanel() }
@@ -94,11 +125,15 @@ final class ShelfController {
         inDrag = true
         cancelHide()
         let point = NSEvent.mouseLocation
+        presentPanel(at: point)
+        cursorInsideShelf = panel.visibleFrame.contains(point)
+    }
+
+    private func presentPanel(at point: NSPoint) {
         if !panel.slideIn(at: point) {
             replacePanel()
             panel.slideIn(at: point)
         }
-        cursorInsideShelf = panel.visibleFrame.contains(point)
     }
 
     private func recoverStrandedPanel() {
@@ -130,7 +165,7 @@ final class ShelfController {
     private func itemDragEnded() {
         isDraggingItem = false
         dragMonitor.endDrag()
-        if !model.items.isEmpty {
+        if staysVisibleWhenIdle {
             panel.reportIfStranded()
         }
     }
@@ -187,7 +222,7 @@ final class ShelfController {
     }
 
     private func updateHideSchedule() {
-        if !inDrag && pendingPromiseDropCount == 0 && model.items.isEmpty {
+        if !inDrag && pendingPromiseDropCount == 0 && !staysVisibleWhenIdle {
             scheduleHide(after: Self.emptyHideDelay)
         } else {
             cancelHide()
@@ -199,7 +234,7 @@ final class ShelfController {
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
-            if self.model.items.isEmpty {
+            if !self.staysVisibleWhenIdle {
                 self.panel.slideOut()
             }
         }

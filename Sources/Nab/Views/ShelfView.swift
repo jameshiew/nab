@@ -91,7 +91,7 @@ struct ShelfView: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text("Nab")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -106,10 +106,23 @@ struct ShelfView: View {
                 .foregroundStyle(.secondary)
                 .help("Clear all")
             }
+            lockButton
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(WindowDragHandle(onDragEnded: onHeaderDragEnded))
+    }
+
+    private var lockButton: some View {
+        Button(action: { model.isLocked.toggle() }) {
+            Image(systemName: model.isLocked ? "lock.fill" : "lock.open")
+                .font(.system(size: 10))
+                .frame(width: 14)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(model.isLocked ? .primary : .secondary)
+        .help(model.isLocked ? "Unlock to hide the shelf when it is empty" : "Lock to keep the shelf on screen")
+        .accessibilityLabel(model.isLocked ? "Unlock shelf" : "Lock shelf")
     }
 
     @ViewBuilder

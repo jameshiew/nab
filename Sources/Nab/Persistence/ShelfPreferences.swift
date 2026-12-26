@@ -3,6 +3,12 @@ import Foundation
 enum ShelfPreferences {
     private static let topLeftXKey = "shelfTopLeftX"
     private static let topLeftYKey = "shelfTopLeftY"
+    private static let isLockedKey = "shelfIsLocked"
+
+    static var isLocked: Bool {
+        get { UserDefaults.standard.bool(forKey: isLockedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: isLockedKey) }
+    }
 
     static var topLeft: CGPoint? {
         get {

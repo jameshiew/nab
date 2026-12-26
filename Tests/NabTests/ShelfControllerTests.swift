@@ -133,12 +133,94 @@ final class ShelfControllerTests: XCTestCase {
         shelf.panels[1].endSheet(sheet)
     }
 
+    func testClickingThePadlockLocksAndUnlocksTheShelf() throws {
+        let shelf = try makeParkedShelf()
+
+        clickPadlock(in: shelf.panels[0])
+        XCTAssertTrue(shelf.model.isLocked)
+
+        clickPadlock(in: shelf.panels[0])
+        XCTAssertFalse(shelf.model.isLocked)
+    }
+
+    func testLockedShelfStaysOnScreenUntilItIsUnlocked() async throws {
+        let shelf = try makeParkedShelf()
+        let panel = shelf.panels[0]
+        shelf.model.isLocked = true
+        shelf.endDrag()
+        shelf.model.clear()
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.frame, panel.visibleFrame)
+
+        shelf.model.isLocked = false
+        try await waitUntil { !panel.isVisible }
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testLockedShelfIsShownAtLaunch() throws {
+        let shelf = try makeShelf(isLocked: true)
+
+        XCTAssertEqual(shelf.panels.count, 1)
+        XCTAssertTrue(shelf.panels[0].isVisible)
+        XCTAssertFalse(shelf.panels[0].isKeyWindow)
+        XCTAssertTrue(shelf.model.isLocked)
+    }
+
+    func testUnlockedShelfIsHiddenAtLaunch() throws {
+        let shelf = try makeShelf(isLocked: false)
+
+        XCTAssertEqual(shelf.panels.count, 1)
+        XCTAssertFalse(shelf.panels[0].isVisible)
+    }
+
+    func testLockChoiceIsSaved() async throws {
+        let shelf = try makeParkedShelf()
+
+        shelf.model.isLocked = true
+        try await waitUntil { shelf.savedLockStates == [true] }
+        shelf.model.isLocked = false
+        try await waitUntil { shelf.savedLockStates == [true, false] }
+
+        XCTAssertEqual(shelf.savedLockStates, [true, false])
+    }
+
+    func testLockedShelfIsReplacedWhenStrandedAfterItsLastItemWasDraggedOut() throws {
+        let shelf = try makeParkedShelf()
+        shelf.model.isLocked = true
+        shelf.content.rootView.onItemDragStarted()
+        shelf.strandCurrentPanel()
+        postSpaceChange()
+
+        shelf.model.clear()
+        shelf.content.rootView.onItemDragEnded()
+
+        XCTAssertEqual(shelf.panels.count, 2)
+        XCTAssertEqual(shelf.panels.last?.isVisible, true)
+    }
+
     @MainActor
-    private final class ParkedShelf {
+    private final class TestShelf {
         var panels: [ShelfPanel] = []
         var content: NSHostingView<ShelfView>!
         var controller: ShelfController!
+        var dragMonitor: DragMonitor!
+        var savedLockStates: [Bool] = []
+        private(set) var isDragging = false
         private var strandedPanels: Set<ObjectIdentifier> = []
+
+        var model: ShelfModel { content.rootView.model }
+
+        func startDrag() {
+            isDragging = true
+            dragMonitor.poll(at: .zero)
+        }
+
+        func endDrag() {
+            isDragging = false
+            dragMonitor.poll(at: .zero)
+        }
 
         func strandCurrentPanel() {
             guard let panel = panels.last else { return }
@@ -150,12 +232,22 @@ final class ShelfControllerTests: XCTestCase {
         }
     }
 
-    private func makeParkedShelf() throws -> ParkedShelf {
-        let shelf = ParkedShelf()
-        let monitor = makeDragMonitor()
+    private func makeParkedShelf() throws -> TestShelf {
+        let shelf = try makeShelf()
+        shelf.startDrag()
+        shelf.content.layoutSubtreeIfNeeded()
+        _ = shelf.model.add([FileEntry(url: URL(filePath: "/bin/ls"))])
+        return shelf
+    }
+
+    private func makeShelf(isLocked: Bool = false) throws -> TestShelf {
+        let shelf = TestShelf()
+        shelf.dragMonitor = makeDragMonitor(isDragging: { shelf.isDragging })
         shelf.controller = ShelfController(
             materializedFileStore: try makeStore(),
-            dragMonitor: monitor,
+            dragMonitor: shelf.dragMonitor,
+            isLocked: isLocked,
+            saveIsLocked: { shelf.savedLockStates.append($0) },
             makePanel: { content in
                 shelf.content = content as? NSHostingView<ShelfView>
                 let panel = ShelfPanel(content: content, isOnActiveSpace: { !shelf.isStranded($0) })
@@ -168,10 +260,37 @@ final class ShelfControllerTests: XCTestCase {
             shelf.controller.stop()
             shelf.panels.forEach { $0.close() }
         }
-        monitor.poll(at: .zero)
-        shelf.content.layoutSubtreeIfNeeded()
-        _ = shelf.content.rootView.model.add([FileEntry(url: URL(filePath: "/bin/ls"))])
         return shelf
+    }
+
+    private func clickPadlock(in panel: ShelfPanel) {
+        let location = NSPoint(x: panel.frame.width - 17, y: panel.frame.height - 13)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type,
+                    location: location,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0
+                )
+            else { return XCTFail("Could not make a mouse event") }
+            panel.sendEvent(event)
+        }
+    }
+
+    private func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: () -> Bool
+    ) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func descendant<View: NSView>(of view: NSView, as type: View.Type) -> View? {
@@ -186,10 +305,12 @@ final class ShelfControllerTests: XCTestCase {
         )
     }
 
-    private func makeDragMonitor() -> DragMonitor {
+    private func makeDragMonitor(
+        isDragging: @escaping @MainActor () -> Bool = { true }
+    ) -> DragMonitor {
         DragMonitor(
-            isPrimaryButtonPressed: { true },
-            isDragSessionActive: { true },
+            isPrimaryButtonPressed: isDragging,
+            isDragSessionActive: isDragging,
             beginActivity: { NSObject() },
             endActivity: { _ in },
             recordDiagnostic: { _, _ in }

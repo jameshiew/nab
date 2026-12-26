@@ -29,6 +29,8 @@ struct ShelfItem: Identifiable, Hashable {
 final class ShelfModel {
     var items: [ShelfItem] = []
     var selectedIDs: Set<ShelfItem.ID> = []
+    /// A locked shelf stays on screen when it is empty.
+    var isLocked = false
     private var selectionAnchor: ShelfItem.ID?
     @ObservationIgnored private let materializedFileStore: MaterializedFileStore
 
