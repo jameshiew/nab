@@ -19,6 +19,19 @@ final class DiagnosticsRecorderTests: XCTestCase {
         XCTAssertFalse(DiagnosticsRecorder.defaultDirectoryURL().path.hasPrefix(library.path))
     }
 
+    func testDebugCopyWritesToItsOwnLogs() throws {
+        let library = try XCTUnwrap(
+            FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
+        )
+
+        XCTAssertEqual(
+            DiagnosticsRecorder.defaultDirectoryURL(
+                bundleIdentifier: AppIdentity.debugBundleIdentifier
+            ).path,
+            library.appending(path: "Logs/Nab Debug").path
+        )
+    }
+
     func testRecordsUnexpectedPreviousSessionAndCleanTermination() throws {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

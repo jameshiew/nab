@@ -116,7 +116,48 @@ final class MaterializedFileStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directoryURL.path))
     }
 
+    func testLaunchCleanupLeavesTheFilesOfACopyWithAnotherIdentity() throws {
+        let applicationSupportURL = try makeApplicationSupportDirectory()
+        let installed = makeStore(
+            in: applicationSupportURL,
+            directoryName: try XCTUnwrap(
+                AppIdentity.name(forBundleIdentifier: AppIdentity.defaultBundleIdentifier)
+            )
+        )
+        let debug = makeStore(
+            in: applicationSupportURL,
+            directoryName: try XCTUnwrap(
+                AppIdentity.name(forBundleIdentifier: AppIdentity.debugBundleIdentifier)
+            )
+        )
+        let fileURL = try installed.createPromisedFileDirectory()
+            .appendingPathComponent("promised.txt")
+        try Data("promised".utf8).write(to: fileURL)
+
+        debug.trashAbandonedMaterializations(createdBefore: .distantFuture)
+        debug.waitForPendingOperations()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+
+        installed.trashAbandonedMaterializations(createdBefore: .distantFuture)
+        installed.waitForPendingOperations()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
     private func makeStore() throws -> MaterializedFileStore {
+        makeStore(in: try makeApplicationSupportDirectory(), directoryName: "Nab")
+    }
+
+    private func makeStore(in applicationSupportURL: URL, directoryName: String) -> MaterializedFileStore {
+        MaterializedFileStore(
+            applicationSupportURL: applicationSupportURL,
+            directoryName: directoryName,
+            trashItem: { url in try FileManager.default.removeItem(at: url) }
+        )
+    }
+
+    private func makeApplicationSupportDirectory() throws -> URL {
         let applicationSupportURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(
@@ -126,9 +167,6 @@ final class MaterializedFileStoreTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: applicationSupportURL)
         }
-        return MaterializedFileStore(
-            applicationSupportURL: applicationSupportURL,
-            trashItem: { url in try FileManager.default.removeItem(at: url) }
-        )
+        return applicationSupportURL
     }
 }

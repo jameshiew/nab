@@ -19,7 +19,7 @@ func install(_ source: URL, to destination: URL) async throws -> pid_t {
     try fileManager.copyItem(at: source, to: staged)
     try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged.path])
 
-    try quitNab()
+    try quitNab(.release)
     guard fileManager.fileExists(atPath: destination.path) else {
         try fileManager.moveItem(at: staged, to: destination)
         return try await launchNab(at: destination)

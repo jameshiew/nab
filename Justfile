@@ -4,10 +4,10 @@ script := "swift run --quiet --package-path scripts"
 
 default: verify
 
-run-debug: build-debug quit
+run-debug: build-debug (quit "debug")
     open {{ debug_app_path }}
 
-run-debug-attached: build-debug quit
+run-debug-attached: build-debug (quit "debug")
     "{{ debug_app_path }}/Contents/MacOS/Nab"
 
 build-debug:
@@ -25,8 +25,8 @@ test-tsan:
 test-asan:
     swift test --sanitize=address
 
-quit:
-    {{ script }} quit-app
+quit configuration="":
+    {{ script }} quit-app {{ configuration }}
 
 collect-diagnostics:
     {{ script }} collect-diagnostics
@@ -34,10 +34,10 @@ collect-diagnostics:
 verify: lint test build-debug
     @echo "verify passed: lint, test, build-debug"
 
-run: build-debug quit
+run: build-debug (quit "debug")
     open {{ debug_app_path }}
 
-run-release: build-release quit
+run-release: build-release (quit "release")
     open {{ release_app_path }}
 
 install: build-release

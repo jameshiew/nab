@@ -3,12 +3,27 @@ import Foundation
 
 public enum ScriptError: LocalizedError {
     case commandFailed(String, Int32)
+    case unknownConfiguration(String)
 
     public var errorDescription: String? {
         switch self {
         case .commandFailed(let command, let status):
             "\(command) failed with exit status \(status)"
+        case .unknownConfiguration(let value):
+            "Unknown build configuration: \(value)"
         }
+    }
+}
+
+public enum BuildConfiguration: String, CaseIterable, Sendable {
+    case debug
+    case release
+
+    public init(argument: String) throws {
+        guard let configuration = Self(rawValue: argument) else {
+            throw ScriptError.unknownConfiguration(argument)
+        }
+        self = configuration
     }
 }
 

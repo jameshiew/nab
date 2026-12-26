@@ -48,13 +48,14 @@ nonisolated final class MaterializedFileStore: @unchecked Sendable {
 
     init(
         applicationSupportURL: URL = MaterializedFileStore.defaultApplicationSupportURL(),
+        directoryName: String = AppIdentity.name,
         trashItem: @escaping @Sendable (URL) throws -> Void = { url in
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
     ) {
         let rootURL =
             applicationSupportURL
-            .appendingPathComponent("Nab", isDirectory: true)
+            .appendingPathComponent(directoryName, isDirectory: true)
             .standardizedFileURL
         droppedImageDirectoryURL =
             rootURL

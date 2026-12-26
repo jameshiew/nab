@@ -1,22 +1,12 @@
 // Snapshots everything needed to debug a native crash after the fact: system
-// and repository identity, Nab's event journal, its unified log, crash reports,
-// and the Debug build's binary identity and symbols. Run before rebuilding,
-// since a rebuild destroys the symbols the crash reports point at.
+// and repository identity, the event journal and unified log of each copy of
+// Nab, crash reports, and the Debug build's binary identity and symbols. Run
+// before rebuilding, since a rebuild destroys the symbols the crash reports
+// point at.
 
 import CryptoKit
 import Foundation
 import ScriptSupport
-
-enum DiagnosticsError: LocalizedError {
-    case missingBundleIdentifier(URL)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingBundleIdentifier(let url):
-            "No CFBundleIdentifier in \(url.path)"
-        }
-    }
-}
 
 func write(_ sections: [String], to url: URL) throws {
     try sections.map { $0 + "\n" }
@@ -50,12 +40,6 @@ func collectDiagnostics() throws -> URL {
     let fileManager = FileManager.default
     let projectDirectory = projectRoot
 
-    let infoPlist = projectDirectory.appending(path: "Sources/Nab/Resources/Info.plist")
-    let information = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoPlist), format: nil)
-    guard let bundleIdentifier = (information as? [String: Any])?["CFBundleIdentifier"] as? String else {
-        throw DiagnosticsError.missingBundleIdentifier(infoPlist)
-    }
-
     let timestamp = Date.ISO8601FormatStyle(
         dateSeparator: .omitted,
         timeSeparator: .omitted,
@@ -86,9 +70,17 @@ func collectDiagnostics() throws -> URL {
     )
 
     let library = fileManager.homeDirectoryForCurrentUser.appending(path: "Library")
-    for log in recentFiles(in: library.appending(path: "Logs/Nab")) {
-        try fileManager.copyItem(at: log, to: events.appending(path: log.lastPathComponent))
+    for configuration in BuildConfiguration.allCases {
+        let name = try nabName(for: configuration)
+        let copyEvents = events.appending(path: name)
+        try fileManager.createDirectory(at: copyEvents, withIntermediateDirectories: true)
+        for log in recentFiles(in: library.appending(path: "Logs/\(name)")) {
+            try fileManager.copyItem(at: log, to: copyEvents.appending(path: log.lastPathComponent))
+        }
     }
+    let subsystems = try BuildConfiguration.allCases
+        .map { "subsystem == \"\(try nabBundleIdentifier(for: $0))\"" }
+        .joined(separator: " OR ")
 
     try redirect(
         "/usr/bin/log",
@@ -98,7 +90,7 @@ func collectDiagnostics() throws -> URL {
             "--last", "24h",
             "--info",
             "--debug",
-            "--predicate", "subsystem == \"\(bundleIdentifier)\"",
+            "--predicate", subsystems,
         ],
         output: outputDirectory.appending(path: "unified-log.jsonl"),
         errorOutput: outputDirectory.appending(path: "unified-log-error.txt")

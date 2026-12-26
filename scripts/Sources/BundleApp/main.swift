@@ -2,25 +2,14 @@ import Foundation
 import ScriptSupport
 
 enum BundleError: LocalizedError {
-    case invalidConfiguration(String)
     case missingExecutable(URL)
-    case invalidInfoPlist(URL)
 
     var errorDescription: String? {
         switch self {
-        case .invalidConfiguration(let value):
-            "Unknown build configuration: \(value)"
         case .missingExecutable(let url):
             "SwiftPM did not produce an executable at \(url.path)"
-        case .invalidInfoPlist(let url):
-            "Expected an Info.plist dictionary at \(url.path)"
         }
     }
-}
-
-enum BuildConfiguration: String {
-    case debug
-    case release
 }
 
 func bundleApplication(configuration: BuildConfiguration) throws -> URL {
@@ -68,10 +57,7 @@ func bundleApplication(configuration: BuildConfiguration) throws -> URL {
     )
 
     let sourceResources = projectRoot.appending(path: "Sources/Nab/Resources")
-    let sourceInfoPlist = sourceResources.appending(path: "Info.plist")
-    let infoData = try Data(contentsOf: sourceInfoPlist)
-    guard var info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any]
-    else { throw BundleError.invalidInfoPlist(sourceInfoPlist) }
+    var info = try nabInfo(for: configuration)
     let revision = try run(
         "/usr/bin/git", ["rev-parse", "HEAD"], in: projectRoot, capturingOutput: true
     )
@@ -135,11 +121,11 @@ func bundleApplication(configuration: BuildConfiguration) throws -> URL {
 }
 
 do {
-    let value = CommandLine.arguments.dropFirst().first ?? BuildConfiguration.debug.rawValue
-    guard CommandLine.arguments.count <= 2, let configuration = BuildConfiguration(rawValue: value)
-    else {
-        throw BundleError.invalidConfiguration(value)
+    let arguments = CommandLine.arguments.dropFirst()
+    guard arguments.count <= 1 else {
+        throw ScriptError.unknownConfiguration(arguments.joined(separator: " "))
     }
+    let configuration = try arguments.first.map(BuildConfiguration.init(argument:)) ?? .debug
 
     let application = try bundleApplication(configuration: configuration)
     print("Built \(application.path)")

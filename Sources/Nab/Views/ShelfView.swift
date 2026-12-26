@@ -92,7 +92,7 @@ struct ShelfView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Nab")
+            Text(AppIdentity.name)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .allowsHitTesting(false)

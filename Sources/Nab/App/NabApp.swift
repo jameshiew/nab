@@ -6,7 +6,7 @@ struct NabApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra("Nab", systemImage: "tray") {
+        MenuBarExtra(AppIdentity.name, systemImage: "tray") {
             NabMenu()
         }
 
@@ -23,12 +23,12 @@ private struct NabMenu: View {
         Button("Settings...", action: showSettings)
             .keyboardShortcut(",")
         Divider()
-        Button("About Nab", action: showAbout)
+        Button("About \(AppIdentity.name)", action: showAbout)
         Button("Reveal Diagnostics in Finder") {
             DiagnosticsRecorder.shared.revealInFinder()
         }
         Divider()
-        Button("Quit Nab") { NSApp.terminate(nil) }
+        Button("Quit \(AppIdentity.name)") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 
