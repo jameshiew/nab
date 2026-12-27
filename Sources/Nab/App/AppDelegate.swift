@@ -27,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diagnostics.record("application_ready")
     }
 
+    func showShelf() {
+        controller.showUntilNextDrag()
+    }
+
     func showSettings() {
         settingsPanel.makeKeyAndOrderFront(nil)
         // The panel can become key while it is still behind the active app.

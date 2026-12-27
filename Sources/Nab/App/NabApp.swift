@@ -8,15 +8,18 @@ struct NabApp: App {
 
     var body: some Scene {
         MenuBarExtra(AppIdentity.name, systemImage: "tray") {
-            NabMenu(showSettings: appDelegate.showSettings)
+            NabMenu(showShelf: appDelegate.showShelf, showSettings: appDelegate.showSettings)
         }
     }
 }
 
-private struct NabMenu: View {
+struct NabMenu: View {
+    let showShelf: () -> Void
     let showSettings: () -> Void
 
     var body: some View {
+        Button("Show Shelf", action: showShelf)
+        Divider()
         Button("Settings...", action: showSettings)
             .keyboardShortcut(",")
         Divider()

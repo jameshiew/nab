@@ -175,6 +175,71 @@ final class ShelfControllerTests: XCTestCase {
         XCTAssertFalse(shelf.panels[0].isVisible)
     }
 
+    func testShowShelfKeepsAnEmptyShelfVisibleUntilTheNextDragEnds() async throws {
+        let shelf = try makeShelf()
+        let panel = shelf.panels[0]
+        let menu = NSHostingMenu(rootView: NabMenu(showShelf: shelf.controller.showUntilNextDrag, showSettings: {}))
+        menu.update()
+        let index = try XCTUnwrap(menu.items.firstIndex { $0.title == "Show Shelf" })
+
+        menu.performActionForItem(at: index)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertFalse(panel.isKeyWindow)
+        XCTAssertFalse(shelf.model.isLocked)
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertTrue(shelf.savedLockStates.isEmpty)
+
+        shelf.startDrag()
+        XCTAssertTrue(panel.isVisible)
+        shelf.endDrag()
+        try await waitUntil { !panel.isVisible }
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testShowShelfSurvivesPendingHideAndItemChanges() async throws {
+        let shelf = try makeShelf()
+        shelf.startDrag()
+        shelf.endDrag()
+
+        shelf.controller.showUntilNextDrag()
+        shelf.model.add([URL(filePath: "/bin/ls")])
+        shelf.model.clear()
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(shelf.panels[0].isVisible)
+    }
+
+    func testDraggingOutLastItemEndsManualDisplay() async throws {
+        let shelf = try makeParkedShelf()
+        shelf.endDrag()
+        shelf.controller.showUntilNextDrag()
+
+        shelf.content.rootView.onItemDragStarted()
+        shelf.model.clear()
+        shelf.content.rootView.onItemDragEnded()
+
+        try await waitUntil { !shelf.panels[0].isVisible }
+        XCTAssertFalse(shelf.panels[0].isVisible)
+    }
+
+    func testShowShelfPreservesLockAfterNextDrag() async throws {
+        let shelf = try makeShelf(isLocked: true)
+        shelf.controller.showUntilNextDrag()
+        shelf.startDrag()
+        shelf.endDrag()
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(shelf.panels[0].isVisible)
+        XCTAssertTrue(shelf.model.isLocked)
+        XCTAssertTrue(shelf.savedLockStates.isEmpty)
+
+        shelf.model.isLocked = false
+        try await waitUntil { !shelf.panels[0].isVisible }
+        XCTAssertFalse(shelf.panels[0].isVisible)
+    }
+
     func testLockChoiceIsSaved() async throws {
         let shelf = try makeParkedShelf()
 

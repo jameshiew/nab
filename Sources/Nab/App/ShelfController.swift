@@ -49,6 +49,7 @@ final class ShelfController {
     )
     private lazy var panel = makePanel()
     private var hideTask: Task<Void, Never>?
+    private var keepVisibleUntilNextDrag = false
     private var inDrag = false
     private var isDraggingItem = false
     private var pendingPromiseDropCount = 0
@@ -77,6 +78,12 @@ final class ShelfController {
         dragMonitor.stop()
         model.clear()
         materializedFileStore.waitForPendingOperations()
+    }
+
+    func showUntilNextDrag() {
+        keepVisibleUntilNextDrag = true
+        cancelHide()
+        presentPanel(at: NSEvent.mouseLocation)
     }
 
     private func observeItems() {
@@ -111,7 +118,7 @@ final class ShelfController {
 
     /// Whether the shelf stays on screen when no drag is in progress.
     private var staysVisibleWhenIdle: Bool {
-        model.isLocked || !model.items.isEmpty
+        keepVisibleUntilNextDrag || model.isLocked || !model.items.isEmpty
     }
 
     private func makePanel() -> ShelfPanel {
@@ -122,6 +129,7 @@ final class ShelfController {
     }
 
     private func onDragStarted() {
+        keepVisibleUntilNextDrag = false
         inDrag = true
         cancelHide()
         let point = NSEvent.mouseLocation
@@ -159,6 +167,7 @@ final class ShelfController {
     }
 
     private func itemDragStarted() {
+        keepVisibleUntilNextDrag = false
         isDraggingItem = true
     }
 
