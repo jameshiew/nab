@@ -1,3 +1,4 @@
+import AppKit
 import ServiceManagement
 import SwiftUI
 
@@ -7,17 +8,13 @@ struct NabApp: App {
 
     var body: some Scene {
         MenuBarExtra(AppIdentity.name, systemImage: "tray") {
-            NabMenu()
-        }
-
-        Settings {
-            SettingsView()
+            NabMenu(showSettings: appDelegate.showSettings)
         }
     }
 }
 
 private struct NabMenu: View {
-    @Environment(\.openSettings) private var openSettings
+    let showSettings: () -> Void
 
     var body: some View {
         Button("Settings...", action: showSettings)
@@ -32,19 +29,31 @@ private struct NabMenu: View {
             .keyboardShortcut("q")
     }
 
-    private func showSettings() {
-        NSApp.activate()
-        openSettings()
-    }
-
     private func showAbout() {
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
 }
 
+final class SettingsPanel: NSPanel {
+    convenience init() {
+        self.init(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 260),
+            styleMask: [.titled, .closable, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        title = "\(AppIdentity.name) Settings"
+        contentView = NSHostingView(rootView: SettingsView())
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .canJoinAllApplications]
+        center()
+    }
+}
+
 private struct SettingsView: View {
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
 
     @State private var loginItemState = LoginItemService.state
     @State private var errorMessage: String?
@@ -87,10 +96,8 @@ private struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding(20)
-        .frame(width: 320)
-        .onAppear(perform: refreshStartAtLogin)
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+        .onChange(of: appearsActive, initial: true) { _, active in
+            guard active else { return }
             refreshStartAtLogin()
         }
     }

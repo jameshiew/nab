@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = ShelfController()
+    private lazy var settingsPanel = SettingsPanel()
     private let diagnostics = DiagnosticsRecorder.shared
     private var hasStarted = false
 
@@ -24,6 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         controller.start()
         diagnostics.record("application_ready")
+    }
+
+    func showSettings() {
+        settingsPanel.makeKeyAndOrderFront(nil)
+        // The panel can become key while it is still behind the active app.
+        settingsPanel.orderFrontRegardless()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
